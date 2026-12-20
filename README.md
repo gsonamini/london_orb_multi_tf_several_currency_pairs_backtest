@@ -28,15 +28,18 @@ Every hypothesis was isolated on its own feature branch. Only experiments that c
 
 | File / Branch | Scope & Hypothesis | Status | Empirical Finding |
 | :--- | :--- | :--- | :--- |
-| `06_eurusd_london_orb_oos_montecarlo.ipynb` (`main`) | **EUR/USD** Core London ORB | **Promoted (Core)** | Tight `0.70` Asian box stop cuts **33.96%** of losses while clipping only **5.26%** of winners; **2.88 PF** in blind 2026. |
+| `01_eurusd_london_orb_baseline.ipynb` (`main`) | Initial Multi-TF Baseline | **Superseded** | First EUR/USD London ORB prototype prior to spread/slippage stress testing. |
+| `02`–`07` EUR/USD Iterative Audits (`main`) | Spread, Partial BE & MAE Audits | **Superseded** | Step-by-step refinement establishing 1.0-pip ECN friction, partial profit + breakeven rules, and MAE stop depth. |
+| `08_eurusd_london_orb_oos_montecarlo.ipynb` (`main`) | **EUR/USD** Core London ORB | **Promoted (Core)** | Tight `0.70` Asian box stop cuts **33.96%** of losses while clipping only **5.26%** of winners; **2.88 PF** in blind 2026. |
 | `07_gbpusd_london_orb_oos_montecarlo.ipynb` (`feat/gbpusd-validation`) | **GBP/USD** London ORB | **Rejected** | Wide London open stop-hunt wicks force `0.90` SL; flat in-sample (`-0.12%`) and `23.03%` breach risk under MC slippage. |
-| `08_usdjpy_london_orb_oos_montecarlo.ipynb` (`main`) | **USD/JPY** London ORB | **Promoted (Sleeve 2)** | Selective quiet-Tokyo breakouts deliver **3.27 full-period PF** (`2.37` blind 2026) and **0.00% breach risk** at `0.50%` funded risk. |
-| `09_xauusd_london_orb_oos_montecarlo.ipynb` (`main`) | **XAU/USD** (Gold) London ORB | **Promoted (Sleeve 3)** | Full `1.00` Asian box stop absorbs London liquidity sweeps; **4.35 PF** and **75.00% win rate** in blind 2026. |
-| `10_multi_asset_portfolio_montecarlo.ipynb` (`main`) | **3-Asset Portfolio** Baseline | **Promoted (Portfolio)** | Combines EUR/USD + USD/JPY + XAU/USD; intraday floating MAE 95th pct `-0.63%`, correlation `0.019–0.033`. |
+| `09_usdjpy_london_orb_oos_montecarlo.ipynb` (`main`) | **USD/JPY** London ORB | **Promoted (Sleeve 2)** | Selective quiet-Tokyo breakouts deliver **3.27 full-period PF** (`2.37` blind 2026) and **0.00% breach risk** at `0.50%` funded risk. |
+| `10_xauusd_london_orb_oos_montecarlo.ipynb` (`main`) | **XAU/USD** (Gold) London ORB | **Promoted (Sleeve 3)** | Full `1.00` Asian box stop absorbs London liquidity sweeps; **4.35 PF** and **75.00% win rate** in blind 2026. |
+| `11_multi_asset_portfolio_montecarlo.ipynb` (`main`) | **3-Asset Portfolio** Baseline | **Promoted (Portfolio)** | Combines EUR/USD + USD/JPY + XAU/USD; intraday floating MAE 95th pct `-0.63%`, correlation `0.019–0.033`. |
 | `11_multi_asset_15m_execution.ipynb` (`feat/15m-breakout-entries`) | **15-Minute (`15M`)** Breakout Entries | **Held (Branch)** | 60-day diagnostic showed higher drawdown drag (`-2.29%` DD for `+2.25%` return); held pending multi-year M15 tick export. |
 | `12_dual_session_london_ny_orb.ipynb` (`feat/dual-session-ny-orb`) | **Dual-Session** (London + NY Open) | **Rejected** | Adding `13:00–16:00 UTC` NY entries degraded EUR/USD (`0.89` PF) and cut 1-year challenge pass rate from `93.63%` to `53.81%`. |
 | `13_cross_asset_expansion_aud_cad_gbpjpy.ipynb` (`feat/uncorrelated-crosses`) | **AUD/USD, USD/CAD, GBP/JPY** | **Rejected** | Non-London liquidity pairs failed OOS screening (`0.64`, `1.06`, and `0.98` full-period PF). |
 | `14_accelerated_portfolio_eval_sprint.ipynb` (`main`) | **Evaluation Sprint Sizing** Matrix | **Promoted (Governance)** | Identified **Tier 3 (`0.90%/0.60%/0.60%`)** as mathematical ceiling for 2-Step challenges (`92.8%` pass) and **Tier 2** for 1-Step (`89.5%`). |
+| `production/London_ORB_3Asset_Scanner.pine` (`main`) | **TradingView v5 Scanner** | **Production** | Unified single-chart Pine Script v5 indicator monitoring all 3 validated assets with Android push alerts & Phase 4 risk tiers. |
 
 ---
 
@@ -81,11 +84,21 @@ Evaluated across **10,000 correlation-preserving Monte Carlo simulations** (`159
 
 ---
 
+## Live Alert Execution (TradingView Pine Script v5)
+
+The repository includes **`production/London_ORB_3Asset_Scanner.pine`**, a single-chart TradingView v5 indicator that monitors **EUR/USD, USD/JPY, and XAU/USD** simultaneously and dispatches mobile push notifications with exact **Entry, SL, Breakeven/Partial, TP, and Risk %** values:
+
+1. Open **EUR/USD on the 1-Hour (`1H`)** chart in TradingView and add **`production/London_ORB_3Asset_Scanner.pine`**.
+2. Select your active **Phase 4 Risk Tier** (`Tier 3` for 2-Step challenges, `Tier 2` for 1-Step challenges, or `Tier 1` once funded).
+3. Create **one alert** (`Condition: London ORB 3-Pair Unified Scanner` $\rightarrow$ `Any alert() function call` $\rightarrow$ `Notify in app`).
+
+---
+
 ## Methodological Caveats & Live Execution Notes
 
 1. **Sample Size Horizon (`730` Days):** Yahoo Finance hourly feeds cap at 730 calendar days (~33 months / 159 active portfolio days). Extending validation across a 10-year tick/M1 dataset is recommended prior to scaling institutional capital.
 2. **Intrabar Path Granularity:** Hourly OHLC bars do not resolve sub-minute tick sequences when both a `+be_trigger_r` level and initial stop-loss fall inside the same 60-minute candle.
-3. **High-Impact Macroeconomic Releases:** Live execution should enforce a live spread guard or calendar pause around scheduled **FOMC, US NFP, US CPI, ECB, and BoJ** releases.
+3. **High-Impact Macroeconomic Releases:** Live execution should incorporate an economic calendar pause around scheduled **FOMC, US NFP, US CPI, ECB, and BoJ** releases.
 
 ---
 
@@ -93,5 +106,5 @@ Evaluated across **10,000 correlation-preserving Monte Carlo simulations** (`159
 
 ```bash
 git clone https://github.com
-cd london_orb_multi_tf_several_currency
-pip install yfinance backtesting pandas numpy optuna MetaTrader5
+cd london_orb_multi_tf_several_currency_pairs_backtest
+pip install yfinance backtesting pandas numpy optuna
