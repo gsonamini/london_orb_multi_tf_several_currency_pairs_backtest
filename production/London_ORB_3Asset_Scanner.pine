@@ -1,22 +1,3 @@
-// ==============================================================================
-// UNIFIED 3-PAIR LONDON ORB SCANNER & ANDROID ALERT ENGINE (PINE SCRIPT v5)
-// Monitors EUR/USD, USD/JPY, and XAU/USD simultaneously from ONE 1H chart!
-//
-// Out-of-Sample Validated Rules & Phase 4 Risk Tiers:
-//   1. EUR/USD -> SL: 0.70x Range | TP: 1.8R | BE/Partial (30%): 0.8R
-//   2. USD/JPY -> SL: 0.90x Range | TP: 2.6R | BE/Partial (50%): 1.0R
-//   3. XAU/USD -> SL: 1.00x Range | TP: 2.6R | BE/Partial (40%): 1.0R
-//
-// Risk Tiers (EUR / JPY / XAU):
-//   - Tier 3 (2-Step Sprint):   0.90% / 0.60% / 0.60% (92.8% 2-Step pass rate)
-//   - Tier 2 (1-Step Baseline): 0.65% / 0.45% / 0.45% (89.5% 1-Step pass rate)
-//   - Tier 1 (Funded Safe):     0.40% / 0.25% / 0.25% (-3.70% 1Y 95th-pct DD)
-//
-// Setup Instructions:
-//   - Attach this script to ANY 1-Hour (1H) chart (e.g., EURUSD 1H).
-//   - Create ONE alert -> Condition: "London ORB 3-Pair Unified Scanner" -> "Any alert() function call".
-//   - Enable "Notify in app" to receive push notifications on your Android phone for all 3 pairs.
-// ==============================================================================
 //@version=5
 indicator("London ORB 3-Pair Unified Scanner (EURUSD + USDJPY + XAUUSD)", overlay=true, max_boxes_count=100, max_lines_count=300)
 
@@ -24,12 +5,7 @@ indicator("London ORB 3-Pair Unified Scanner (EURUSD + USDJPY + XAUUSD)", overla
 // 1. USER INPUTS & BROKER TICKER MAPPING
 // ==============================================================================
 grp_gear = "1. Prop Firm Risk Tier (Phase 4 Governance)"
-riskTier = input.string("Tier 3: 2-Step Sprint (0.90/0.60/0.60%)", "Active Risk Tier",
-     options=[
-         "Tier 3: 2-Step Sprint (0.90/0.60/0.60%)",
-         "Tier 2: 1-Step Eval (0.65/0.45/0.45%)",
-         "Tier 1: Funded Safe (0.40/0.25/0.25%)"
-     ], group=grp_gear)
+riskTier = input.string("Tier 3: 2-Step Sprint (0.90/0.60/0.60%)", "Active Risk Tier", options=["Tier 3: 2-Step Sprint (0.90/0.60/0.60%)", "Tier 2: 1-Step Eval (0.65/0.45/0.45%)", "Tier 1: Funded Safe (0.40/0.25/0.25%)"], group=grp_gear)
 
 grp_sym  = "2. TradingView Symbols (Match Your Broker Feed)"
 sym_eur  = input.symbol("FX:EURUSD", "EUR/USD Symbol", group=grp_sym)
@@ -43,9 +19,7 @@ showDash = input.bool(true, "Show Unified 3-Pair Dashboard Table", group=grp_vis
 // 2. MULTI-SYMBOL EVALUATION ENGINE (RUNS IDENTICAL LOGIC PER PAIR)
 // ==============================================================================
 eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTrigR, int partPct, float riskPct, int decPlaces) =>
-    // 1H OHLC + ATR(14)
     [h1_o, h1_h, h1_l, h1_c, h1_atr, h1_time] = request.security(sym, "60", [open, high, low, close, ta.atr(14), time], barmerge.gaps_off, barmerge.lookahead_off)
-    // Lagged 1D Close & 50-EMA (strictly yesterday's closed daily candle -> zero lookahead)
     [d1_c, d1_ema50] = request.security(sym, "D", [close[1], ta.ema(close, 50)[1]], barmerge.gaps_off, barmerge.lookahead_on)
 
     trendBull = d1_c > d1_ema50
@@ -55,21 +29,20 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
     utcDay = dayofmonth(h1_time, "UTC")
     newDay = ta.change(utcDay) != 0
 
-    var float aHigh       = na
-    var float aLow        = na
-    var int   aBars       = 0
-    var bool  rLocked     = false
-    var bool  tradedDay   = false
+    var float aHigh     = na
+    var float aLow      = na
+    var int   aBars     = 0
+    var bool  rLocked   = false
+    var bool  tradedDay = false
 
-    var int   posDir      = 0     // 1 = Long, -1 = Short, 0 = Flat
-    var float entryPx     = na
-    var float slPx        = na
-    var float tpPx        = na
-    var float bePx        = na
-    var float initRisk    = na
-    var bool  beDone      = false
+    var int   posDir    = 0
+    var float entryPx   = na
+    var float slPx      = na
+    var float tpPx      = na
+    var float bePx      = na
+    var float initRisk  = na
+    var bool  beDone    = false
 
-    // Reset daily state at 00:00 UTC (03:00 AM EAT)
     if newDay
         aHigh     := na
         aLow      := na
@@ -77,13 +50,11 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
         rLocked   := false
         tradedDay := false
 
-    // Accumulate pre-London Asian Range (00:00–06:59 UTC / 03:00–09:59 AM EAT)
     if utcHr < 7
         aHigh := na(aHigh) ? h1_h : math.max(aHigh, h1_h)
         aLow  := na(aLow)  ? h1_l : math.min(aLow, h1_l)
         aBars += 1
 
-    // Lock Asian Range at 07:00 UTC (10:00 AM EAT)
     if utcHr == 7 and not rLocked
         rLocked := true
 
@@ -96,7 +67,7 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
 
     // A. Hard Session Close at 20:00 UTC (11:00 PM EAT)
     if posDir != 0 and utcHr >= 20 and barstate.isconfirmed
-        alertMsg := labelName + " — 20:00 UTC (11:00 PM EAT) HARD CLOSE\nClose any remaining open position on MT5."
+        alertMsg := labelName + " - 20:00 UTC (11:00 PM EAT) HARD CLOSE\nClose any remaining open position on MT5."
         posDir   := 0
         entryPx  := na
         slPx     := na
@@ -111,7 +82,7 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
         else if not beDone and h1_c >= bePx
             beDone   := true
             slPx     := entryPx
-            alertMsg := labelName + " — BREAKEVEN + PARTIAL TRIGGERED\nClose " + str.tostring(partPct) + "% position now & move SL to Entry: " + str.tostring(entryPx, fmt)
+            alertMsg := labelName + " - BREAKEVEN + PARTIAL TRIGGERED\nClose " + str.tostring(partPct) + "% position now & move SL to Entry: " + str.tostring(entryPx, fmt)
 
     if posDir == -1 and barstate.isconfirmed
         if h1_h >= slPx or h1_l <= tpPx
@@ -119,7 +90,7 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
         else if not beDone and h1_c <= bePx
             beDone   := true
             slPx     := entryPx
-            alertMsg := labelName + " — BREAKEVEN + PARTIAL TRIGGERED\nClose " + str.tostring(partPct) + "% position now & move SL to Entry: " + str.tostring(entryPx, fmt)
+            alertMsg := labelName + " - BREAKEVEN + PARTIAL TRIGGERED\nClose " + str.tostring(partPct) + "% position now & move SL to Entry: " + str.tostring(entryPx, fmt)
 
     // C. London Breakout Window (07:00–12:00 UTC / 10:00 AM–3:00 PM EAT)
     inWindow = (utcHr >= 7) and (utcHr <= 12)
@@ -133,12 +104,7 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
             tpPx      := h1_c + (initRisk * rrRatio)
             bePx      := h1_c + (initRisk * beTrigR)
             beDone    := false
-            alertMsg  := labelName + " — LONG ENTRY (" + riskTier + ")\n" +
-                         "Risk: " + str.tostring(riskPct, "#.##") + "%\n" +
-                         "Entry: " + str.tostring(entryPx, fmt) + "\n" +
-                         "SL: " + str.tostring(slPx, fmt) + "\n" +
-                         "BE/Partial (" + str.tostring(partPct) + "%): " + str.tostring(bePx, fmt) + "\n" +
-                         "TP (" + str.tostring(rrRatio, "#.#") + "R): " + str.tostring(tpPx, fmt)
+            alertMsg  := labelName + " - LONG ENTRY (" + riskTier + ")\nRisk: " + str.tostring(riskPct, "#.##") + "%\nEntry: " + str.tostring(entryPx, fmt) + "\nSL: " + str.tostring(slPx, fmt) + "\nBE/Partial (" + str.tostring(partPct) + "%): " + str.tostring(bePx, fmt) + "\nTP (" + str.tostring(rrRatio, "#.#") + "R): " + str.tostring(tpPx, fmt)
 
         else if trendBear and h1_c < aLow
             tradedDay := true
@@ -149,23 +115,15 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
             tpPx      := h1_c - (initRisk * rrRatio)
             bePx      := h1_c - (initRisk * beTrigR)
             beDone    := false
-            alertMsg  := labelName + " — SHORT ENTRY (" + riskTier + ")\n" +
-                         "Risk: " + str.tostring(riskPct, "#.##") + "%\n" +
-                         "Entry: " + str.tostring(entryPx, fmt) + "\n" +
-                         "SL: " + str.tostring(slPx, fmt) + "\n" +
-                         "BE/Partial (" + str.tostring(partPct) + "%): " + str.tostring(bePx, fmt) + "\n" +
-                         "TP (" + str.tostring(rrRatio, "#.#") + "R): " + str.tostring(tpPx, fmt)
+            alertMsg  := labelName + " - SHORT ENTRY (" + riskTier + ")\nRisk: " + str.tostring(riskPct, "#.##") + "%\nEntry: " + str.tostring(entryPx, fmt) + "\nSL: " + str.tostring(slPx, fmt) + "\nBE/Partial (" + str.tostring(partPct) + "%): " + str.tostring(bePx, fmt) + "\nTP (" + str.tostring(rrRatio, "#.#") + "R): " + str.tostring(tpPx, fmt)
 
-    // Fire Android Push Alert whenever this pair triggers an Entry, BE, or 20:00 UTC Close
     if alertMsg != ""
         alert(alertMsg, alert.freq_once_per_bar_close)
 
     biasTxt   = trendBull ? "BULL (Longs)" : "BEAR (Shorts)"
-    rangeTxt  = validRng ? (str.tostring(aLow, fmt) + " – " + str.tostring(aHigh, fmt)) : "Building..."
-    gateTxt   = not validRng ? "WAIT 10AM EAT" : volPass ? "PASS" : "FILTERED"
-    statusTxt = posDir == 1 ? ("ACTIVE LONG @ " + str.tostring(entryPx, fmt)) :
-                posDir == -1 ? ("ACTIVE SHORT @ " + str.tostring(entryPx, fmt)) :
-                tradedDay ? "DONE TODAY" : "SCANNING"
+    rangeTxt  = validRng ? (str.tostring(aLow, fmt) + " - " + str.tostring(aHigh, fmt)) : "Building..."
+    gateTxt   = not validRng ? "WAIT 10AM EAT" : (volPass ? "PASS" : "FILTERED")
+    statusTxt = posDir == 1 ? ("ACTIVE LONG @ " + str.tostring(entryPx, fmt)) : (posDir == -1 ? ("ACTIVE SHORT @ " + str.tostring(entryPx, fmt)) : (tradedDay ? "DONE TODAY" : "SCANNING"))
 
     [biasTxt, trendBull, rangeTxt, gateTxt, volPass, statusTxt, posDir, riskPct]
 
@@ -175,9 +133,9 @@ eval_asset(string sym, string labelName, float slFrac, float rrRatio, float beTr
 isTier3 = riskTier == "Tier 3: 2-Step Sprint (0.90/0.60/0.60%)"
 isTier2 = riskTier == "Tier 2: 1-Step Eval (0.65/0.45/0.45%)"
 
-risk_eur = isTier3 ? 0.90 : isTier2 ? 0.65 : 0.40
-risk_jpy = isTier3 ? 0.60 : isTier2 ? 0.45 : 0.25
-risk_xau = isTier3 ? 0.60 : isTier2 ? 0.45 : 0.25
+risk_eur = isTier3 ? 0.90 : (isTier2 ? 0.65 : 0.40)
+risk_jpy = isTier3 ? 0.60 : (isTier2 ? 0.45 : 0.25)
+risk_xau = isTier3 ? 0.60 : (isTier2 ? 0.45 : 0.25)
 
 [eur_bias, eur_bull, eur_rng, eur_gate, eur_pass, eur_stat, eur_dir, _] = eval_asset(sym_eur, "EUR/USD", 0.70, 1.80, 0.80, 30, risk_eur, 5)
 [jpy_bias, jpy_bull, jpy_rng, jpy_gate, jpy_pass, jpy_stat, jpy_dir, _] = eval_asset(sym_jpy, "USD/JPY", 0.90, 2.60, 1.00, 50, risk_jpy, 3)
@@ -189,7 +147,6 @@ risk_xau = isTier3 ? 0.60 : isTier2 ? 0.45 : 0.25
 if showDash and barstate.islast
     var table tbl = table.new(position.top_right, 6, 5, bgcolor=color.new(color.black, 15), border_color=color.gray, border_width=1)
 
-    // Header Row
     table.cell(tbl, 0, 0, "Pair",        text_color=color.white,  text_size=size.small, bgcolor=color.new(color.navy, 30))
     table.cell(tbl, 1, 0, "Risk Split",  text_color=color.yellow, text_size=size.small, bgcolor=color.new(color.navy, 30))
     table.cell(tbl, 2, 0, "1D 50-EMA",   text_color=color.white,  text_size=size.small, bgcolor=color.new(color.navy, 30))
@@ -197,7 +154,6 @@ if showDash and barstate.islast
     table.cell(tbl, 4, 0, "ATR Filter",  text_color=color.white,  text_size=size.small, bgcolor=color.new(color.navy, 30))
     table.cell(tbl, 5, 0, "Live Status", text_color=color.white,  text_size=size.small, bgcolor=color.new(color.navy, 30))
 
-    // Row 1: EUR/USD
     table.cell(tbl, 0, 1, "EUR/USD", text_color=color.aqua, text_size=size.small)
     table.cell(tbl, 1, 1, str.tostring(risk_eur, "#.##") + "%", text_color=color.yellow, text_size=size.small)
     table.cell(tbl, 2, 1, eur_bias, text_color=eur_bull ? color.lime : color.red, text_size=size.small)
@@ -205,7 +161,6 @@ if showDash and barstate.islast
     table.cell(tbl, 4, 1, eur_gate, text_color=eur_pass ? color.lime : color.orange, text_size=size.small)
     table.cell(tbl, 5, 1, eur_stat, text_color=eur_dir != 0 ? color.lime : color.silver, text_size=size.small)
 
-    // Row 2: USD/JPY
     table.cell(tbl, 0, 2, "USD/JPY", text_color=color.aqua, text_size=size.small)
     table.cell(tbl, 1, 2, str.tostring(risk_jpy, "#.##") + "%", text_color=color.yellow, text_size=size.small)
     table.cell(tbl, 2, 2, jpy_bias, text_color=jpy_bull ? color.lime : color.red, text_size=size.small)
@@ -213,7 +168,6 @@ if showDash and barstate.islast
     table.cell(tbl, 4, 2, jpy_gate, text_color=jpy_pass ? color.lime : color.orange, text_size=size.small)
     table.cell(tbl, 5, 2, jpy_stat, text_color=jpy_dir != 0 ? color.lime : color.silver, text_size=size.small)
 
-    // Row 3: XAU/USD
     table.cell(tbl, 0, 3, "XAU/USD", text_color=color.aqua, text_size=size.small)
     table.cell(tbl, 1, 3, str.tostring(risk_xau, "#.##") + "%", text_color=color.yellow, text_size=size.small)
     table.cell(tbl, 2, 3, xau_bias, text_color=xau_bull ? color.lime : color.red, text_size=size.small)
@@ -221,10 +175,9 @@ if showDash and barstate.islast
     table.cell(tbl, 4, 3, xau_gate, text_color=xau_pass ? color.lime : color.orange, text_size=size.small)
     table.cell(tbl, 5, 3, xau_stat, text_color=xau_dir != 0 ? color.lime : color.silver, text_size=size.small)
 
-    // Footer Row: Session Schedule (EAT)
     table.cell(tbl, 0, 4, "Schedule (EAT):", text_color=color.silver, text_size=size.small)
     table.cell(tbl, 1, 4, "Lock 10:00 AM", text_color=color.white, text_size=size.small)
-    table.cell(tbl, 2, 4, "Entries 10AM–3PM", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 2, 4, "Entries 10AM-3PM", text_color=color.white, text_size=size.small)
     table.cell(tbl, 3, 4, "Exit 11:00 PM", text_color=color.white, text_size=size.small)
     table.cell(tbl, 4, 4, "Tier:", text_color=color.silver, text_size=size.small)
-    table.cell(tbl, 5, 4, isTier3 ? "Tier 3 (2-Step)" : isTier2 ? "Tier 2 (1-Step)" : "Tier 1 (Funded)", text_color=color.yellow, text_size=size.small)
+    table.cell(tbl, 5, 4, isTier3 ? "Tier 3 (2-Step)" : (isTier2 ? "Tier 2 (1-Step)" : "Tier 1 (Funded)"), text_color=color.yellow, text_size=size.small)
