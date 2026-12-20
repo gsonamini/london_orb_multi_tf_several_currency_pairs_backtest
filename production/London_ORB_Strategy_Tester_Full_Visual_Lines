@@ -1,0 +1,160 @@
+//@version=5
+strategy("London ORB Strategy Tester + Full Visual Lines", overlay=true, initial_capital=100000, default_qty_type=strategy.cash, commission_type=strategy.commission.percent, commission_value=0.005, calc_on_every_tick=false, max_boxes_count=250, max_lines_count=500, max_labels_count=500)
+
+// ==============================================================================
+// 1. PHASE 4 RISK TIER & AUTO-DETECTED ASSET PARAMETERS
+// ==============================================================================
+riskTier = input.string("Tier 3: 2-Step Sprint (0.90/0.60/0.60%)", "Active Risk Tier", options=["Tier 3: 2-Step Sprint (0.90/0.60/0.60%)", "Tier 2: 1-Step Eval (0.65/0.45/0.45%)", "Tier 1: Funded Safe (0.40/0.25/0.25%)"])
+showVis  = input.bool(true, "Draw Asian Boxes, Entry, SL, BE & TP Lines")
+
+tkr   = str.upper(syminfo.ticker)
+isJPY = str.contains(tkr, "USDJPY")
+isXAU = str.contains(tkr, "XAU") or str.contains(tkr, "GOLD") or str.contains(tkr, "GC")
+
+slFrac  = isJPY ? 0.90 : (isXAU ? 1.00 : 0.70)
+rrRatio = (isJPY or isXAU) ? 2.60 : 1.80
+beTrigR = (isJPY or isXAU) ? 1.00 : 0.80
+partPct = isJPY ? 50.0 : (isXAU ? 40.0 : 30.0)
+
+isTier3 = riskTier == "Tier 3: 2-Step Sprint (0.90/0.60/0.60%)"
+isTier2 = riskTier == "Tier 2: 1-Step Eval (0.65/0.45/0.45%)"
+riskPct = isJPY ? (isTier3 ? 0.60 : isTier2 ? 0.45 : 0.25) : isXAU ? (isTier3 ? 0.60 : isTier2 ? 0.45 : 0.25) : (isTier3 ? 0.90 : isTier2 ? 0.65 : 0.40)
+
+// ==============================================================================
+// 2. ZERO-LOOKAHEAD 1D 50-EMA & 1H ATR(14)
+// ==============================================================================
+[d_c, d_ema50] = request.security(syminfo.tickerid, "D", [close[1], ta.ema(close, 50)[1]], barmerge.gaps_off, barmerge.lookahead_on)
+trendBull = d_c > d_ema50
+trendBear = d_c < d_ema50
+atr14     = ta.atr(14)
+
+utcHr  = hour(time, "UTC")
+newDay = ta.change(dayofmonth(time, "UTC")) != 0
+
+var float aHigh     = na
+var float aLow      = na
+var int   aBars     = 0
+var int   aStartIdx = na
+var bool  rLocked   = false
+var bool  tradedDay = false
+
+var float entryPx   = na
+var float initRisk  = na
+var float slPx      = na
+var float tpPx      = na
+var float bePx      = na
+var bool  beDone    = false
+var int   entIdx    = na
+
+var line  lineEntry = na
+var line  lineSL    = na
+var line  lineBE    = na
+var line  lineTP    = na
+
+if newDay
+    aHigh := na, aLow := na, aBars := 0, aStartIdx := na, rLocked := false, tradedDay := false
+
+if utcHr < 7
+    if na(aStartIdx)
+        aStartIdx := bar_index
+    aHigh := na(aHigh) ? high : math.max(aHigh, high)
+    aLow  := na(aLow)  ? low  : math.min(aLow, low)
+    aBars += 1
+
+if utcHr == 7 and not rLocked
+    rLocked := true
+    if showVis and aBars >= 4 and not na(aHigh) and not na(aLow)
+        box.new(aStartIdx, aHigh, bar_index + 5, aLow, border_color=color.new(color.aqua, 40), bgcolor=color.new(color.aqua, 90))
+
+validRng = rLocked and aBars >= 4 and not na(aHigh) and not na(aLow)
+rngSize  = validRng ? (aHigh - aLow) : 0.0
+volPass  = validRng and (rngSize > 0.20 * atr14) and (rngSize < 1.80 * atr14)
+
+// ==============================================================================
+// 3. STRATEGY EXECUTION & DYNAMIC LINE EXTENSION
+// ==============================================================================
+// Extend lines while position is open
+if strategy.position_size != 0 and showVis and not na(lineEntry)
+    line.set_x2(lineEntry, bar_index)
+    line.set_x2(lineSL,    bar_index)
+    line.set_x2(lineBE,    bar_index)
+    line.set_x2(lineTP,    bar_index)
+
+// Draw color-coded outcome badge when a trade just closed
+justClosed = strategy.position_size == 0 and strategy.position_size[1] != 0
+if showVis and justClosed and not na(entIdx)
+    lastPl = strategy.closedtrades.profit(strategy.closedtrades - 1)
+    if lastPl > 0 and not beDone
+        label.new(bar_index, high, "WIN (+" + str.tostring(rrRatio, "#.#") + "R)", style=label.style_label_down, color=color.new(color.lime, 10), textcolor=color.black, size=size.tiny)
+    else if beDone
+        label.new(bar_index, high, "BE / PARTIAL", style=label.style_label_down, color=color.new(color.yellow, 10), textcolor=color.black, size=size.tiny)
+    else
+        label.new(bar_index, low, "LOSS (-1R)", style=label.style_label_up, color=color.new(color.red, 10), textcolor=color.white, size=size.tiny)
+
+// Hard Session Close at 20:00 UTC (11:00 PM EAT)
+if strategy.position_size != 0 and utcHr >= 20
+    strategy.close_all(comment="20UTC_Exit")
+
+// Manage Long Position
+if strategy.position_size > 0
+    if not beDone and close >= bePx
+        beDone := true
+        slPx   := entryPx
+        strategy.close("Long", qty_percent=partPct, comment="Partial_BE")
+        if showVis and not na(lineSL)
+            line.set_y1(lineSL, entryPx)
+            line.set_y2(lineSL, entryPx)
+            line.set_color(lineSL, color.yellow)
+    strategy.exit("Long_Exit", "Long", stop=slPx, limit=tpPx)
+
+// Manage Short Position
+if strategy.position_size < 0
+    if not beDone and close <= bePx
+        beDone := true
+        slPx   := entryPx
+        strategy.close("Short", qty_percent=partPct, comment="Partial_BE")
+        if showVis and not na(lineSL)
+            line.set_y1(lineSL, entryPx)
+            line.set_y2(lineSL, entryPx)
+            line.set_color(lineSL, color.yellow)
+    strategy.exit("Short_Exit", "Short", stop=slPx, limit=tpPx)
+
+// Entry Window (07:00–12:00 UTC / 10:00 AM–3:00 PM EAT)
+inWindow = (utcHr >= 7) and (utcHr <= 12)
+if strategy.position_size == 0 and not tradedDay and inWindow and volPass
+    riskCash = strategy.equity * (riskPct / 100.0)
+    if trendBull and close > aHigh
+        tradedDay := true
+        entryPx   := close
+        entIdx    := bar_index
+        initRisk  := (close - aLow) * slFrac
+        slPx      := close - initRisk
+        tpPx      := close + (initRisk * rrRatio)
+        bePx      := close + (initRisk * beTrigR)
+        beDone    := false
+        qtyUnits   = riskCash / initRisk
+        strategy.entry("Long", strategy.long, qty=qtyUnits)
+        strategy.exit("Long_Exit", "Long", stop=slPx, limit=tpPx)
+        if showVis
+            lineEntry := line.new(bar_index, entryPx, bar_index + 2, entryPx, color=color.white,  width=1, style=line.style_solid)
+            lineSL    := line.new(bar_index, slPx,    bar_index + 2, slPx,    color=color.red,    width=2, style=line.style_solid)
+            lineBE    := line.new(bar_index, bePx,    bar_index + 2, bePx,    color=color.yellow, width=1, style=line.style_dashed)
+            lineTP    := line.new(bar_index, tpPx,    bar_index + 2, tpPx,    color=color.lime,   width=2, style=line.style_solid)
+
+    else if trendBear and close < aLow
+        tradedDay := true
+        entryPx   := close
+        entIdx    := bar_index
+        initRisk  := (aHigh - close) * slFrac
+        slPx      := close + initRisk
+        tpPx      := close - (initRisk * rrRatio)
+        bePx      := close - (initRisk * beTrigR)
+        beDone    := false
+        qtyUnits   = riskCash / initRisk
+        strategy.entry("Short", strategy.short, qty=qtyUnits)
+        strategy.exit("Short_Exit", "Short", stop=slPx, limit=tpPx)
+        if showVis
+            lineEntry := line.new(bar_index, entryPx, bar_index + 2, entryPx, color=color.white,  width=1, style=line.style_solid)
+            lineSL    := line.new(bar_index, slPx,    bar_index + 2, slPx,    color=color.red,    width=2, style=line.style_solid)
+            lineBE    := line.new(bar_index, bePx,    bar_index + 2, bePx,    color=color.yellow, width=1, style=line.style_dashed)
+            lineTP    := line.new(bar_index, tpPx,    bar_index + 2, tpPx,    color=color.lime,   width=2, style=line.style_solid)
